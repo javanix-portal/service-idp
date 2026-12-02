@@ -65,7 +65,8 @@ class AuthorizationFlowTest extends PostgresTestBase {
 	// ---- helpers ---------------------------------------------------------------------------------------------
 
 	private OAuth2AuthenticationToken githubLogin(int githubId) {
-		Map<String, Object> attributes = Map.of("id", githubId, "login", "octocat-" + githubId);
+		Map<String, Object> attributes = Map.of("id", githubId, "login", "octocat-" + githubId, "name", "The Octocat",
+				"avatar_url", "https://avatars.example/" + githubId);
 		DefaultOAuth2User external = new DefaultOAuth2User(List.of(new OAuth2UserAuthority(attributes)), attributes, "login");
 		OAuth2User mapped = this.userService.map("github", external);
 		// the real OAuth2LoginAuthenticationProvider adds this authority; the ID token's auth_time is derived from it
@@ -153,6 +154,11 @@ class AuthorizationFlowTest extends PostgresTestBase {
 		assertThat(JsonPath.<Integer>read(access, "$.github_id")).isEqualTo(1_000_001);
 		assertThat(JsonPath.<Integer>read(id, "$.github_id")).isEqualTo(1_000_001);
 		assertThat(JsonPath.<String>read(id, "$.aud")).isEqualTo("app");
+		// profile claims the apps read (RWX requires preferred_username); only the ID token carries them
+		assertThat(JsonPath.<String>read(id, "$.preferred_username")).isEqualTo("octocat-1000001");
+		assertThat(JsonPath.<String>read(id, "$.name")).isEqualTo("The Octocat");
+		assertThat(JsonPath.<String>read(id, "$.picture")).isEqualTo("https://avatars.example/1000001");
+		assertThat(access).doesNotContain("preferred_username");
 		assertThat(JsonPath.<String>read(tokens, "$.refresh_token")).isNotBlank();
 	}
 

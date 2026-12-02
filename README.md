@@ -9,14 +9,14 @@ OIDC identity provider for the sibling apps: Spring Authorization Server with **
 Java 25, Spring Boot 4.2.0, Spring Security 7.2.0 (the Authorization Server is part of Security 7: `spring-security-oauth2-authorization-server:7.2.0`), Spring MVC, Spring JDBC (no JPA), Flyway, PostgreSQL 17, Jackson 3. Package `com.javanix.idp`, artifact `com.javanix:auth-server`.
 
 ## Run
-The local environment lives in [`../local`](../local): a k3d cluster with Argo CD, which deploys the shared Postgres (CloudNativePG) and this server from [`../gitops`](../gitops). The Helm chart of this app is in [`chart/`](chart). Needs `docker`, `k3d`, `kubectl`, `helm`.
+The local environment lives in [`../local`](../local): a k3d cluster where [`../scripts/install.sh`](../scripts/install.sh) installs the shared Postgres (CloudNativePG) and this server with Helm, using the values in [`../envs`](../envs). The Helm chart of this app is in [`chart/`](chart). Needs `docker`, `k3d`, `kubectl`, `helm`.
 
 ```bash
 # ../local/.env (git-ignored):
 #   GITHUB_CLIENT_ID=...        GitHub OAuth App, callback http://localhost:9000/login/oauth2/code/github
 #   GITHUB_CLIENT_SECRET=...
-../local/up.sh                  # idempotent: cluster, Argo CD, image build; Argo CD deploys the rest
-../local/sync.sh                # after editing gitops/, charts/ or chart/: let Argo CD pick it up
+../local/up.sh                  # idempotent: cluster, Secrets, image build, then scripts/install.sh local
+../scripts/install.sh local     # after editing charts/, envs/ or chart/ (no image rebuild)
 ../local/down.sh                # deletes the cluster and its data
 ```
 

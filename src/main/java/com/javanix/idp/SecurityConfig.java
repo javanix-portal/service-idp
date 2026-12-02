@@ -16,6 +16,9 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
+import org.springframework.security.oauth2.core.oidc.OidcScopes;
+import org.springframework.security.oauth2.core.oidc.StandardClaimNames;
+import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames;
 import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationConsentService;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationService;
@@ -133,13 +136,32 @@ class SecurityConfig {
 		return new JdbcOAuth2AuthorizationConsentService(jdbc, clients);
 	}
 
-	/** Puts the immutable numeric GitHub id into issued JWTs (the claim the apps use to link accounts). */
+	/**
+	 * Claims added to issued JWTs. The immutable numeric GitHub id goes into every token ({@code github_id}, the claim the
+	 * apps use to link accounts). With the {@code profile} scope the ID token also carries the standard profile claims the
+	 * apps read (RWX requires {@code preferred_username}): the GitHub login, display name (login when unset) and avatar.
+	 */
 	@Bean
-	OAuth2TokenCustomizer<JwtEncodingContext> githubIdClaim() {
+	OAuth2TokenCustomizer<JwtEncodingContext> githubClaims() {
 		return (context) -> {
-			if (context.getPrincipal() instanceof OAuth2AuthenticationToken token
-					&& token.getPrincipal() instanceof OAuth2User user && user.getAttributes().get("id") != null) {
-				context.getClaims().claim("github_id", user.getAttributes().get("id"));
+			if (!(context.getPrincipal() instanceof OAuth2AuthenticationToken token)
+					|| !(token.getPrincipal() instanceof OAuth2User user)) {
+				return;
+			}
+			Object githubId = user.getAttributes().get("id");
+			if (githubId != null) {
+				context.getClaims().claim("github_id", githubId);
+			}
+			if (OidcParameterNames.ID_TOKEN.equals(context.getTokenType().getValue())
+					&& context.getAuthorizedScopes().contains(OidcScopes.PROFILE)
+					&& user.getAttributes().get("login") instanceof String login && !login.isBlank()) {
+				context.getClaims().claim(StandardClaimNames.PREFERRED_USERNAME, login);
+				context.getClaims()
+					.claim(StandardClaimNames.NAME,
+							(user.getAttributes().get("name") instanceof String name && !name.isBlank()) ? name : login);
+				if (user.getAttributes().get("avatar_url") instanceof String avatar && !avatar.isBlank()) {
+					context.getClaims().claim(StandardClaimNames.PICTURE, avatar);
+				}
 			}
 		};
 	}
