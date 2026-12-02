@@ -16,7 +16,7 @@ RUN java -Djarmode=tools -jar /app.jar extract --destination /x >/dev/null && \
           --strip-debug --no-man-pages --no-header-files --compress=zip-6 --output /jre
 
 FROM alpine:3
-RUN addgroup -S app && adduser -S -u 10001 app -G app && apk add --no-cache zlib
+RUN addgroup -S app && adduser -S -u 10001 app -G app && apk upgrade --no-cache && apk add --no-cache zlib
 COPY --from=jlink /jre /opt/jre
 COPY --from=jlink /app.jar /app.jar
 # -Xmx96m was validated only under light load; revisit with real traffic.
