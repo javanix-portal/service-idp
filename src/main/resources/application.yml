@@ -1,0 +1,34 @@
+server:
+  port: 9000
+  # Behind an ingress use FORWARD_HEADERS_STRATEGY=framework (and set the issuer).
+  request:
+    header:
+      forwarded:
+        strategy: ${FORWARD_HEADERS_STRATEGY:none}
+  tomcat:
+    threads:
+      max: 20
+  servlet:
+    session:
+      cookie:
+        same-site: lax
+        # true when the issuer is served over HTTPS (SESSION_COOKIE_SECURE=true)
+        secure: ${SESSION_COOKIE_SECURE:false}
+spring:
+  application:
+    name: auth-server
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/idp}
+    username: ${DB_USER:idp}
+    password: ${DB_PASSWORD:idp}
+    hikari:
+      maximum-pool-size: 3
+      minimum-idle: 1
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: ${GITHUB_CLIENT_ID:placeholder-id}
+            client-secret: ${GITHUB_CLIENT_SECRET:placeholder-secret}
+            scope: read:user

@@ -1,0 +1,68 @@
+image:
+  repository: auth-server
+  tag: ""            # empty: Chart.appVersion
+  pullPolicy: IfNotPresent
+
+containerPort: 9000
+
+probes:
+  path: /.well-known/openid-configuration
+
+# One replica: the login flow keeps the HttpSession in memory (see TODO.md).
+replicaCount: 1
+
+# Fixed issuer URL (spring.security.oauth2.authorizationserver.issuer). Empty: derived from each request's Host header.
+# Set it behind an ingress.
+issuer: ""
+forwardHeadersStrategy: framework   # FORWARD_HEADERS_STRATEGY; the pod always sits behind an ingress
+sessionCookieSecure: false          # true when the issuer is served over HTTPS
+
+database:
+  host: postgres-rw.portal.svc.cluster.local
+  port: 5432
+  name: idp
+  existingSecret: auth-server-db      # keys: username, password
+
+github:
+  existingSecret: auth-server-github  # keys: client-id, client-secret
+
+# Secret holding client secrets already encoded with an id prefix ({bcrypt}...), one key per client.
+clientSecrets:
+  existingSecret: auth-server-clients
+
+# false: the server refuses to start when a client secret is not encoded ({bcrypt}...). Only local development sets true.
+allowNoopClientSecrets: false
+
+# Ingress only from the ingress controller (portal-lib.networkpolicy); egress stays open.
+networkPolicy:
+  enabled: true
+
+# The OAuth clients, in Boot's schema (spring.security.oauth2.authorizationserver.client.<key>.*). The key is the
+# client's internal id: never rename it. A client with `secretKey` is confidential (client_secret_basic) and reads
+# its secret, already encoded with an id prefix ({bcrypt}...), from that key of clientSecrets.existingSecret.
+# Defaults per client: see templates/configmap.yaml. At least one client is required.
+clients: {}
+#  rwx:
+#    secretKey: rwx
+#    registration:
+#      redirect-uris: [https://rwx.example.com/login/oauth2/code/idp]
+#      post-logout-redirect-uris: [https://rwx.example.com/]
+#    token:
+#      access-token-time-to-live: 5m
+
+ingress:
+  enabled: true
+  className: ""       # empty: the cluster default (k3s: traefik)
+  host: ""            # required when enabled
+  annotations: {}
+  tls:
+    enabled: false
+    secretName: auth-server-tls
+    clusterIssuer: ""   # cert-manager ClusterIssuer; adds the cert-manager annotation
+
+resources:
+  requests:
+    memory: 192Mi
+    cpu: 50m
+  limits:
+    memory: 256Mi

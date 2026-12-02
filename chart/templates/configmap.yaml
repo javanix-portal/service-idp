@@ -1,0 +1,39 @@
+{{- /*
+  Spring config (everything that is not secret), loaded through SPRING_CONFIG_ADDITIONAL_LOCATION.
+  Clients use Boot's own schema: spring.security.oauth2.authorizationserver.client.<key>.*, where <key> is also the
+  client's internal id (authorizations and consents in the database point at it: never rename a key).
+  Per client the chart fills in defaults (authorization_code + refresh_token, openid+profile, PKCE required, rotating
+  refresh tokens, client_secret_basic when a secretKey is given and none otherwise); anything given in values wins.
+  A client's secret is never rendered here: it is a mounted file (see _helpers.tpl).
+*/ -}}
+{{- if not .Values.clients }}{{ fail "clients: at least one client is required" }}{{ end }}
+{{- $clients := dict }}
+{{- range $key, $client := .Values.clients }}
+{{- $defaults := dict
+      "registration" (dict "client-id" $key
+                           "client-authentication-methods" (list (ternary "client_secret_basic" "none" (hasKey $client "secretKey")))
+                           "authorization-grant-types" (list "authorization_code" "refresh_token")
+                           "scopes" (list "openid" "profile"))
+      "require-proof-key" true
+      "token" (dict "reuse-refresh-tokens" false) }}
+{{- $_ := set $clients $key (mergeOverwrite $defaults (deepCopy (omit $client "secretKey"))) }}
+{{- end }}
+{{- $server := dict "client" $clients }}
+{{- with .Values.issuer }}{{- $_ := set $server "issuer" . }}{{- end }}
+{{- $url := printf "jdbc:postgresql://%s:%v/%s" .Values.database.host .Values.database.port .Values.database.name }}
+{{- $config := dict
+      "spring" (dict "config" (dict "import" "configtree:/secrets/")
+                     "datasource" (dict "url" $url)
+                     "security" (dict "oauth2" (dict "authorizationserver" $server)))
+      "idp" (dict "allow-noop-secrets" .Values.allowNoopClientSecrets)
+      "server" (dict "request" (dict "header" (dict "forwarded" (dict "strategy" .Values.forwardHeadersStrategy)))
+                     "servlet" (dict "session" (dict "cookie" (dict "secure" .Values.sessionCookieSecure)))) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "portal-lib.name" . }}
+  labels:
+    {{- include "portal-lib.labels" . | nindent 4 }}
+data:
+  application.yaml: |
+    {{- toYaml $config | nindent 4 }}

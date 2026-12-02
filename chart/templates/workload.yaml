@@ -1,0 +1,12 @@
+{{ include "portal-lib.deployment" (dict
+    "context" .
+    "env" (include "auth-server.env" .)
+    "volumes" (include "auth-server.volumes" .)
+    "volumeMounts" (include "portal-lib.springVolumeMounts" .)
+    "podAnnotations" (dict "checksum/config" (include (print $.Template.BasePath "/configmap.yaml") . | sha256sum))) }}
+---
+{{ include "portal-lib.service" . }}
+---
+{{ include "portal-lib.ingress" . }}
+---
+{{ include "portal-lib.networkpolicy" . }}

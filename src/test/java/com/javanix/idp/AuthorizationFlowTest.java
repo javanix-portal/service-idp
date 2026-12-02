@@ -1,0 +1,334 @@
+package com.javanix.idp;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.httpBasic;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import com.jayway.jsonpath.JsonPath;
+import org.junit.jupiter.api.Test;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.FactorGrantedAuthority;
+import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.user.DefaultOAuth2User;
+import org.springframework.security.oauth2.core.user.OAuth2User;
+import org.springframework.security.oauth2.core.user.OAuth2UserAuthority;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.web.util.UriComponentsBuilder;
+
+/**
+ * Drives the real endpoints with MockMvc. The GitHub hop is replaced by a principal built through the same
+ * InternalUserService mapping the login chain uses, so the persistence, token and user-mapping code is the real one.
+ */
+@SpringBootTest
+@AutoConfigureMockMvc
+class AuthorizationFlowTest extends PostgresTestBase {
+
+	private static final String APP_REDIRECT = "http://localhost:8081/login/oauth2/code/idp";
+
+	@Autowired
+	MockMvc mvc;
+
+	@Autowired
+	InternalUserService userService;
+
+	@Autowired
+	JdbcClient jdbc;
+
+	@Autowired
+	RegisteredClientRepository clients;
+
+	// ---- helpers ---------------------------------------------------------------------------------------------
+
+	private OAuth2AuthenticationToken githubLogin(int githubId) {
+		Map<String, Object> attributes = Map.of("id", githubId, "login", "octocat-" + githubId);
+		DefaultOAuth2User external = new DefaultOAuth2User(List.of(new OAuth2UserAuthority(attributes)), attributes, "login");
+		OAuth2User mapped = this.userService.map("github", external);
+		// the real OAuth2LoginAuthenticationProvider adds this authority; the ID token's auth_time is derived from it
+		List<GrantedAuthority> authorities = new ArrayList<>(mapped.getAuthorities());
+		authorities.add(FactorGrantedAuthority.fromAuthority(FactorGrantedAuthority.AUTHORIZATION_CODE_AUTHORITY));
+		return new OAuth2AuthenticationToken(mapped, authorities, "github");
+	}
+
+	private static String newVerifier() {
+		byte[] bytes = new byte[48];
+		new SecureRandom().nextBytes(bytes);
+		return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+	}
+
+	private static String challenge(String verifier) throws Exception {
+		byte[] digest = MessageDigest.getInstance("SHA-256").digest(verifier.getBytes(StandardCharsets.US_ASCII));
+		return Base64.getUrlEncoder().withoutPadding().encodeToString(digest);
+	}
+
+	private MvcResult authorize(String clientId, String redirect, String scope, String verifier, OAuth2AuthenticationToken login)
+			throws Exception {
+		return this.mvc.perform(get("/oauth2/authorize").queryParam("response_type", "code")
+			.queryParam("client_id", clientId)
+			.queryParam("scope", scope)
+			.queryParam("redirect_uri", redirect)
+			.queryParam("state", "st-" + UUID.randomUUID())
+			.queryParam("code_challenge", challenge(verifier))
+			.queryParam("code_challenge_method", "S256")
+			.with(authentication(login))).andReturn();
+	}
+
+	private String authorizationCode(String clientId, String redirect, String scope, String verifier,
+			OAuth2AuthenticationToken login) throws Exception {
+		MvcResult result = authorize(clientId, redirect, scope, verifier, login);
+		assertThat(result.getResponse().getStatus()).as("authorize response").isEqualTo(302);
+		String code = UriComponentsBuilder.fromUriString(result.getResponse().getRedirectedUrl())
+			.build()
+			.getQueryParams()
+			.getFirst("code");
+		assertThat(code).isNotBlank();
+		return code;
+	}
+
+	private String exchangeCode(String code, String redirect, String verifier) throws Exception {
+		return this.mvc.perform(post("/oauth2/token").with(httpBasic("app", "app-secret"))
+			.param("grant_type", "authorization_code")
+			.param("code", code)
+			.param("redirect_uri", redirect)
+			.param("code_verifier", verifier)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+	}
+
+	private static String claims(String jwt) {
+		return new String(Base64.getUrlDecoder().decode(jwt.split("\\.")[1]), StandardCharsets.UTF_8);
+	}
+
+	private String loginAndGetTokens(OAuth2AuthenticationToken login) throws Exception {
+		String verifier = newVerifier();
+		return exchangeCode(authorizationCode("app", APP_REDIRECT, "openid profile", verifier, login), APP_REDIRECT, verifier);
+	}
+
+	// ---- tests -----------------------------------------------------------------------------------------------
+
+	@Test
+	void userinfoAcceptsTheAccessTokenItIssued() throws Exception {
+		OAuth2AuthenticationToken login = githubLogin(1_000_020);
+		String access = JsonPath.read(loginAndGetTokens(login), "$.access_token");
+
+		this.mvc.perform(get("/userinfo").header("Authorization", "Bearer " + access))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.sub").value(login.getName()));
+		// no token: API callers get 401 (browsers are sent to the GitHub login instead)
+		this.mvc.perform(get("/userinfo").accept(MediaType.APPLICATION_JSON)).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void authorizationCodeFlowIssuesTheInternalSubAndTheGithubId() throws Exception {
+		OAuth2AuthenticationToken login = githubLogin(1_000_001);
+		String tokens = loginAndGetTokens(login);
+
+		String access = claims(JsonPath.read(tokens, "$.access_token"));
+		String id = claims(JsonPath.read(tokens, "$.id_token"));
+		assertThat(JsonPath.<String>read(access, "$.sub")).isEqualTo(login.getName());
+		assertThat(JsonPath.<String>read(id, "$.sub")).isEqualTo(login.getName());
+		assertThat(UUID.fromString(login.getName())).isNotNull();
+		assertThat(JsonPath.<Integer>read(access, "$.github_id")).isEqualTo(1_000_001);
+		assertThat(JsonPath.<Integer>read(id, "$.github_id")).isEqualTo(1_000_001);
+		assertThat(JsonPath.<String>read(id, "$.aud")).isEqualTo("app");
+		assertThat(JsonPath.<String>read(tokens, "$.refresh_token")).isNotBlank();
+	}
+
+	@Test
+	void theSameUpstreamAccountKeepsTheSubAcrossLogins() throws Exception {
+		OAuth2AuthenticationToken first = githubLogin(1_000_002);
+		OAuth2AuthenticationToken second = githubLogin(1_000_002);
+		assertThat(second.getName()).isEqualTo(first.getName());
+		String sub = JsonPath.read(claims(JsonPath.read(loginAndGetTokens(second), "$.access_token")), "$.sub");
+		assertThat(sub).isEqualTo(first.getName());
+		assertThat(this.jdbc.sql("select count(*) from credentials where type = 'github' and external_id = '1000002'")
+			.query(Long.class)
+			.single()).isEqualTo(1L);
+		assertThat(githubLogin(1_000_003).getName()).isNotEqualTo(first.getName());
+	}
+
+	@Test
+	void refreshTokensRotateAndTheOldOneStopsWorking() throws Exception {
+		OAuth2AuthenticationToken login = githubLogin(1_000_004);
+		String tokens = loginAndGetTokens(login);
+		String oldRefresh = JsonPath.read(tokens, "$.refresh_token");
+
+		String refreshed = this.mvc.perform(post("/oauth2/token").with(httpBasic("app", "app-secret"))
+			.param("grant_type", "refresh_token")
+			.param("refresh_token", oldRefresh)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		assertThat(JsonPath.<String>read(claims(JsonPath.read(refreshed, "$.access_token")), "$.sub")).isEqualTo(login.getName());
+		assertThat(JsonPath.<String>read(refreshed, "$.refresh_token")).isNotEqualTo(oldRefresh);
+
+		this.mvc.perform(post("/oauth2/token").with(httpBasic("app", "app-secret"))
+			.param("grant_type", "refresh_token")
+			.param("refresh_token", oldRefresh)).andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void publicClientsWorkWithPkceAndGetNoRefreshToken() throws Exception {
+		OAuth2AuthenticationToken login = githubLogin(1_000_005);
+		String verifier = newVerifier();
+		String code = authorizationCode("public-spa", "http://localhost:5173/callback", "openid", verifier, login);
+		String tokens = this.mvc.perform(post("/oauth2/token").param("grant_type", "authorization_code")
+			.param("client_id", "public-spa")
+			.param("code", code)
+			.param("redirect_uri", "http://localhost:5173/callback")
+			.param("code_verifier", verifier)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		assertThat(JsonPath.<String>read(claims(JsonPath.read(tokens, "$.access_token")), "$.sub")).isEqualTo(login.getName());
+		assertThat(tokens).doesNotContain("refresh_token");
+	}
+
+	@Test
+	void pkceIsRequiredForAuthorizationCode() throws Exception {
+		MvcResult result = this.mvc.perform(get("/oauth2/authorize").queryParam("response_type", "code")
+			.queryParam("client_id", "app")
+			.queryParam("scope", "openid")
+			.queryParam("redirect_uri", APP_REDIRECT)
+			.queryParam("state", "x")
+			.with(authentication(githubLogin(1_000_006)))).andReturn();
+		assertThat(result.getResponse().getRedirectedUrl()).contains("error=invalid_request");
+	}
+
+	@Test
+	void wrongCodeVerifierIsRejected() throws Exception {
+		String verifier = newVerifier();
+		String code = authorizationCode("app", APP_REDIRECT, "openid", verifier, githubLogin(1_000_007));
+		this.mvc.perform(post("/oauth2/token").with(httpBasic("app", "app-secret"))
+			.param("grant_type", "authorization_code")
+			.param("code", code)
+			.param("redirect_uri", APP_REDIRECT)
+			.param("code_verifier", newVerifier())).andExpect(status().isBadRequest());
+	}
+
+	@Test
+	void consentIsAskedOnceAndThenRemembered() throws Exception {
+		OAuth2AuthenticationToken login = githubLogin(1_000_008);
+		String verifier = newVerifier();
+		MvcResult consentPage = authorize("consent-app", "http://localhost:8082/cb", "openid profile", verifier, login);
+		assertThat(consentPage.getResponse().getStatus()).isEqualTo(200);
+		Matcher state = Pattern.compile("name=\"state\" value=\"([^\"]+)\"").matcher(consentPage.getResponse().getContentAsString());
+		assertThat(state.find()).as("consent page carries the state").isTrue();
+
+		MvcResult approved = this.mvc.perform(post("/oauth2/authorize").param("client_id", "consent-app")
+			.param("state", state.group(1))
+			.param("scope", "profile")
+			.with(authentication(login))).andReturn();
+		assertThat(approved.getResponse().getStatus()).isEqualTo(302);
+		assertThat(approved.getResponse().getRedirectedUrl()).startsWith("http://localhost:8082/cb").contains("code=");
+		assertThat(this.jdbc.sql("""
+				select count(*) from oauth2_authorization_consent
+				where principal_name = ? and registered_client_id = ?""")
+			.param(login.getName())
+			.param(this.clients.findByClientId("consent-app").getId())
+			.query(Long.class)
+			.single()).isEqualTo(1L);
+
+		MvcResult again = authorize("consent-app", "http://localhost:8082/cb", "openid profile", newVerifier(), login);
+		assertThat(again.getResponse().getStatus()).as("no second consent screen").isEqualTo(302);
+		assertThat(again.getResponse().getRedirectedUrl()).contains("code=");
+	}
+
+	@Test
+	void rpInitiatedLogoutRedirectsToARegisteredUriAndRejectsOthers() throws Exception {
+		OAuth2AuthenticationToken login = githubLogin(1_000_010);
+		String idToken = JsonPath.read(loginAndGetTokens(login), "$.id_token");
+
+		MvcResult ok = this.mvc.perform(get("/connect/logout").queryParam("id_token_hint", idToken)
+			.queryParam("post_logout_redirect_uri", "http://localhost:8081/")
+			.queryParam("state", "bye")
+			.with(authentication(login))).andReturn();
+		assertThat(ok.getResponse().getStatus()).isEqualTo(302);
+		assertThat(ok.getResponse().getRedirectedUrl()).isEqualTo("http://localhost:8081/?state=bye");
+
+		MvcResult bad = this.mvc.perform(get("/connect/logout").queryParam("id_token_hint", idToken)
+			.queryParam("post_logout_redirect_uri", "http://evil.example/")
+			.with(authentication(login))).andReturn();
+		assertThat(bad.getResponse().getRedirectedUrl() == null || !bad.getResponse().getRedirectedUrl().startsWith("http://evil.example"))
+			.as("unregistered post-logout redirect must not be followed")
+			.isTrue();
+	}
+
+	@Test
+	void clientCredentialsIssueATokenForTheClient() throws Exception {
+		String body = this.mvc.perform(post("/oauth2/token").with(httpBasic("machine", "machine-secret"))
+			.param("grant_type", "client_credentials")
+			.param("scope", "api")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		String claims = claims(JsonPath.read(body, "$.access_token"));
+		assertThat(JsonPath.<String>read(claims, "$.sub")).isEqualTo("machine");
+		assertThat(JsonPath.<String>read(claims, "$.scope[0]")).isEqualTo("api");
+		assertThat(body).doesNotContain("refresh_token");
+	}
+
+	@Test
+	void badClientSecretIsRejected() throws Exception {
+		this.mvc.perform(post("/oauth2/token").with(httpBasic("machine", "nope"))
+			.param("grant_type", "client_credentials")
+			.param("scope", "api")).andExpect(status().isUnauthorized());
+	}
+
+	@Test
+	void browsersWithoutASessionAreSentToGithub() throws Exception {
+		MvcResult result = this.mvc.perform(get("/oauth2/authorize").accept(MediaType.TEXT_HTML)
+			.queryParam("response_type", "code")
+			.queryParam("client_id", "app")
+			.queryParam("scope", "openid")
+			.queryParam("redirect_uri", APP_REDIRECT)
+			.queryParam("code_challenge", "x")
+			.queryParam("code_challenge_method", "S256")).andReturn();
+		assertThat(result.getResponse().getStatus()).isEqualTo(302);
+		assertThat(result.getResponse().getRedirectedUrl()).endsWith("/oauth2/authorization/github");
+	}
+
+	@Test
+	void discoveryAndJwksAreServedAndUseTheConfiguredIssuer() throws Exception {
+		String discovery = this.mvc.perform(get("/.well-known/openid-configuration")).andExpect(status().isOk()).andReturn()
+			.getResponse()
+			.getContentAsString();
+		assertThat(JsonPath.<String>read(discovery, "$.issuer")).isEqualTo("http://localhost:9000");
+		assertThat(JsonPath.<String>read(discovery, "$.jwks_uri")).isEqualTo("http://localhost:9000/oauth2/jwks");
+		String jwks = this.mvc.perform(get("/oauth2/jwks")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+		assertThat(JsonPath.<String>read(jwks, "$.keys[0].kty")).isEqualTo("RSA");
+		assertThat(jwks).doesNotContain("\"d\"");
+	}
+
+	@Test
+	void disabledUsersCannotLogIn() {
+		githubLogin(1_000_009);
+		this.jdbc.sql("""
+				update users set disabled_at = now()
+				where id = (select user_id from credentials where type = 'github' and external_id = '1000009')""").update();
+		assertThatThrownBy(() -> githubLogin(1_000_009)).isInstanceOf(OAuth2AuthenticationException.class)
+			.extracting((ex) -> ((OAuth2AuthenticationException) ex).getError().getErrorCode())
+			.isEqualTo("access_denied");
+	}
+
+	@Test
+	void upstreamLoginWithoutAStableIdIsRejected() {
+		DefaultOAuth2User external = new DefaultOAuth2User(List.of(new OAuth2UserAuthority(Map.of("login", "x"))),
+				Map.of("login", "x"), "login");
+		assertThatThrownBy(() -> this.userService.map("github", external)).isInstanceOf(OAuth2AuthenticationException.class);
+	}
+
+}
