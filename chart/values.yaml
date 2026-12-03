@@ -1,6 +1,6 @@
 image:
-  repository: auth-server
-  tag: ""            # empty: Chart.appVersion
+  repository: ghcr.io/davydov-vyacheslav/auth-server
+  tag: ""            # empty: Chart.appVersion ("dev"), so production sets the release tag (X.Y.Z) in its env values
   pullPolicy: IfNotPresent
 
 containerPort: 9000

@@ -95,6 +95,7 @@ Not covered by the automated tests: the call to GitHub itself (verified by hand 
 - **Disable a user:** `update users set disabled_at = now() where id = '<uuid>';` blocks new logins only. Existing refresh tokens keep working until revoked: also `delete from oauth2_authorization where principal_name = '<uuid>';` (by design of the stock services, not automated yet, see TODO).
 - **Probes:** `GET /.well-known/openid-configuration` is unauthenticated and returns 200; the Actuator exposes only `prometheus`, on the management port 8081 (container-only; `MANAGEMENT_SERVER_PORT` is set by the chart; the default is 0, a random port, because AOT decides at build time and needs a port different from the app's). Added 2026-12-02 so the platform can scrape the IdP; the footprint with it was not re-measured.
 - **Migrations** run at startup (Flyway).
+- **Release the image:** `scripts/release.sh auth-server <major|minor|patch>` pushes the tag `auth-server-vX.Y.Z`; `auth-server-publish.yml` builds `ghcr.io/davydov-vyacheslav/auth-server:X.Y.Z` (and `X.Y`). `pom.xml` keeps the placeholder `${revision}`: the tag is the only version. Production sets `image.tag: X.Y.Z` in its env values; `edge` and `sha-<7>` are for debugging only. Details: [release runbook](../docs/runbooks/release.md).
 
 ## Footprint and tuning
 
