@@ -25,7 +25,7 @@ forwardHeadersStrategy: framework   # FORWARD_HEADERS_STRATEGY; the pod always s
 sessionCookieSecure: false          # true when the issuer is served over HTTPS
 
 database:
-  host: postgres-rw.portal.svc.cluster.local
+  host: postgres-rw.persistence.svc.cluster.local
   port: 5432
   name: idp
   existingSecret: auth-server-db      # keys: username, password

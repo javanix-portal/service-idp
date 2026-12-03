@@ -5,7 +5,9 @@ COPY .mvn .mvn
 COPY mvnw pom.xml ./
 RUN ./mvnw -q -B dependency:go-offline
 COPY src src
-RUN ./mvnw -q -B -DskipTests -Pjvm-aot package
+# the version is the git tag (pom.xml keeps a placeholder); local builds get the SNAPSHOT default
+ARG APP_VERSION=0.0.0-SNAPSHOT
+RUN ./mvnw -q -B -DskipTests -Drevision=$APP_VERSION -Pjvm-aot package
 
 # jlink must run on a musl JDK to match the alpine runtime stage.
 FROM eclipse-temurin:25-jdk-alpine AS jlink
@@ -16,6 +18,11 @@ RUN java -Djarmode=tools -jar /app.jar extract --destination /x >/dev/null && \
           --strip-debug --no-man-pages --no-header-files --compress=zip-6 --output /jre
 
 FROM alpine:3
+ARG APP_VERSION=0.0.0-SNAPSHOT
+ARG GIT_SHA=unknown
+LABEL org.opencontainers.image.source="https://github.com/davydov-vyacheslav/javanix-infrastructure" \
+      org.opencontainers.image.version=$APP_VERSION \
+      org.opencontainers.image.revision=$GIT_SHA
 RUN addgroup -S app && adduser -S -u 10001 app -G app && apk upgrade --no-cache && apk add --no-cache zlib
 COPY --from=jlink /jre /opt/jre
 COPY --from=jlink /app.jar /app.jar
