@@ -93,7 +93,7 @@ Not covered by the automated tests: the call to GitHub itself (verified by hand 
 ## Operations
 
 - **Disable a user:** `update users set disabled_at = now() where id = '<uuid>';` blocks new logins only. Existing refresh tokens keep working until revoked: also `delete from oauth2_authorization where principal_name = '<uuid>';` (by design of the stock services, not automated yet, see TODO).
-- **Probes:** `GET /.well-known/openid-configuration` is unauthenticated and returns 200; there is no Actuator on purpose (footprint).
+- **Probes:** `GET /.well-known/openid-configuration` is unauthenticated and returns 200; the Actuator exposes only `prometheus`, on the management port 8081 (container-only; `MANAGEMENT_SERVER_PORT` is set by the chart; the default is 0, a random port, because AOT decides at build time and needs a port different from the app's). Added 2026-12-02 so the platform can scrape the IdP; the footprint with it was not re-measured.
 - **Migrations** run at startup (Flyway).
 
 ## Footprint and tuning

@@ -5,6 +5,13 @@ image:
 
 containerPort: 9000
 
+# Metrics (/actuator/prometheus) on their own container-only port: no Service port, never behind the ingress.
+# The env MANAGEMENT_SERVER_PORT is taken from the entry named "management" (templates/_helpers.tpl).
+extraPorts:
+  - name: management
+    port: 8081
+    internal: true
+
 probes:
   path: /.well-known/openid-configuration
 
@@ -36,6 +43,11 @@ allowNoopClientSecrets: false
 # Ingress only from the ingress controller (portal-lib.networkpolicy); egress stays open.
 networkPolicy:
   enabled: true
+  # apps in namespaces with this label call the token and JWKS endpoints in-cluster (their `internalUrl`)
+  appClientsNamespaceLabels:
+    portal.dev/idp-client: "true"
+  # the monitoring namespace may reach the management port (set by the environment when the stack exists)
+  monitoringNamespaceLabels: {}
 
 # The OAuth clients, in Boot's schema (spring.security.oauth2.authorizationserver.client.<key>.*). The key is the
 # client's internal id: never rename it. A client with `secretKey` is confidential (client_secret_basic) and reads

@@ -14,6 +14,17 @@ server:
         same-site: lax
         # true when the issuer is served over HTTPS (SESSION_COOKIE_SECURE=true)
         secure: ${SESSION_COOKIE_SECURE:false}
+# Metrics only (Prometheus format), on a separate management port that the chart sets (MANAGEMENT_SERVER_PORT) and
+# never publishes through the ingress. The default must be a port different from the app's (0 = random, unreachable
+# from outside the pod): Spring AOT evaluates this at build time, and with the port unset (same port) or -1 (off) the
+# management server would be compiled out of the AOT image even though the chart sets the port at runtime.
+management:
+  server:
+    port: ${MANAGEMENT_SERVER_PORT:0}
+  endpoints:
+    web:
+      exposure:
+        include: prometheus
 spring:
   application:
     name: auth-server

@@ -1,6 +1,12 @@
 {{/* Container environment: only the pointer to the mounted config (portal-lib). Settings are in configmap.yaml, secrets are files. */}}
 {{- define "auth-server.env" -}}
 {{ include "portal-lib.springEnv" . }}
+{{- range .Values.extraPorts }}
+{{- if eq .name "management" }}
+- name: MANAGEMENT_SERVER_PORT
+  value: {{ .port | quote }}
+{{- end }}
+{{- end }}
 {{- end }}
 
 {{/* Secrets are projected as files named after the Spring property (portal-lib.springVolumes). */}}
