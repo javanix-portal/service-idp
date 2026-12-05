@@ -19,9 +19,12 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: gitleaks/gitleaks-action@v3
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # the gitleaks CLI itself is free; gitleaks-action demands a licence key for repositories owned by an organization.
+      # Scans the whole history; .gitleaks.toml is picked up from the repository root.
+      - name: gitleaks
+        run: |
+          docker run --rm -v "$PWD":/repo -w /repo ghcr.io/gitleaks/gitleaks:v8.30.0 \
+            git --redact --verbose --exit-code 1 /repo
 
   trivy:
     runs-on: ubuntu-latest
