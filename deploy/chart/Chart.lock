@@ -1,6 +1,6 @@
 dependencies:
 - name: portal-lib
-  repository: oci://ghcr.io/davydov-vyacheslav/charts
-  version: 0.3.0
-digest: sha256:c925d4caf99cb837edfe0887cef70eea95313aa3b9a1cbb49822fb67e2849d85
-generated: "2026-12-05T20:50:53.484706+02:00"
+  repository: oci://ghcr.io/javanix-portal/charts
+  version: 0.3.1
+digest: sha256:664a3ca8ab17e6368d50b0d9553f2410763c98c6a14633000e057a2abca2a453
+generated: "2026-12-05T22:20:16.659563+02:00"
