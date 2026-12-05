@@ -20,7 +20,7 @@ RUN java -Djarmode=tools -jar /app.jar extract --destination /x >/dev/null && \
 FROM alpine:3
 ARG APP_VERSION=0.0.0-SNAPSHOT
 ARG GIT_SHA=unknown
-LABEL org.opencontainers.image.source="https://github.com/davydov-vyacheslav/javanix-infrastructure" \
+LABEL org.opencontainers.image.source="https://github.com/javanix-portal/service-idp" \
       org.opencontainers.image.version=$APP_VERSION \
       org.opencontainers.image.revision=$GIT_SHA
 RUN addgroup -S app && adduser -S -u 10001 app -G app && apk upgrade --no-cache && apk add --no-cache zlib

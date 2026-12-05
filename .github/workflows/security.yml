@@ -1,0 +1,78 @@
+name: security
+
+# Secrets in history, known-vulnerable dependencies, misconfigured Dockerfile/manifests, static analysis.
+# Findings of HIGH/CRITICAL severity fail the job. Also runs weekly: new CVEs appear without any commit.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '17 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  trivy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v5
+        with:
+          version: v4.3.2
+      - name: Dependencies (pom.xml) and licences
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+      - name: Dockerfile and rendered charts
+        run: |
+          mkdir -p "$RUNNER_TEMP/rendered"
+          helm dependency build deploy/chart
+          helm template auth-server deploy/chart -f deploy/local/values-local.yaml > "$RUNNER_TEMP/rendered/auth-server.yaml"
+          cp deploy/Dockerfile "$RUNNER_TEMP/rendered/Dockerfile"
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: config
+          scan-ref: ${{ runner.temp }}/rendered
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -f deploy/Dockerfile -t auth-server:scan .
+      - uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          image-ref: auth-server:scan
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '1'
+
+  codeql:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: java-kotlin
+          build-mode: none
+      - uses: github/codeql-action/analyze@v4

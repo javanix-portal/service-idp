@@ -1,6 +1,0 @@
-dependencies:
-- name: portal-lib
-  repository: file://../../charts/portal-lib
-  version: 0.3.0
-digest: sha256:bcb978e94ba33504868becb87ffb88c2d795875d25f47850959c14b447edbb45
-generated: "2026-12-03T23:40:04.726624+02:00"

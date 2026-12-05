@@ -1,6 +1,6 @@
 # TODO
 
-What is still open for authServer. Ordered by when it is needed, not by size. Context and measurements are in [README.md](README.md).
+What is still open for the identity provider (service-idp). Ordered by when it is needed, not by size. Context and measurements are in [README.md](README.md).
 
 ## Before the first deployment (Helm / k3s stage)
 
@@ -10,7 +10,7 @@ What is still open for authServer. Ordered by when it is needed, not by size. Co
 - [ ] **HTTPS ingress settings:** `issuer` in the chart values (`spring.security.oauth2.authorizationserver.issuer`), `forwardHeadersStrategy: framework`, `sessionCookieSecure: true`; the GitHub OAuth App callback for the real host.
 - [ ] **Probes and resources:** HTTP probe on `/.well-known/openid-configuration`; memory limit around 256 Mi; re-check `-Xmx96m` under real traffic.
 - [ ] **PostgreSQL:** shared instance with a separate database and role for the IdP; backups (the `users` and `credentials` tables are the only copy of user identity); who runs Flyway and when (at startup is fine for one replica, check the multi-replica case).
-- [ ] **CI:** build, `./mvnw test` (needs Docker), image build and push, dependency and image scanning. Pin base images by digest.
+- [ ] **CI:** image build and push, chart publish, dependency and image scanning exist (`.github/workflows/`); still open: a job for `./mvnw test` (needs Docker), pinning actions and base images by digest.
 
 ## Security hardening
 

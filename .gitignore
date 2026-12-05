@@ -1,0 +1,22 @@
+### Maven ###
+target/
+.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+HELP.md
+
+### IDE / OS ###
+.idea
+*.iml
+.vscode/
+.classpath
+.project
+.settings
+.DS_Store
+
+### Helm ###
+# packaged chart dependencies (Chart.lock is committed)
+deploy/chart/charts/*.tgz
+
+### Local secrets ###
+.env

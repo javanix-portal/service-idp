@@ -1,4 +1,4 @@
-# authServer
+# service-idp (auth-server)
 
 OIDC identity provider for the sibling apps: Spring Authorization Server with **GitHub as the only upstream login**, internal users with their own stable `sub`, PostgreSQL via JDBC. Runs on a plain JVM (AOT processing and tuned flags) in a jlink-minimized image of about 100 MB.
 
@@ -9,18 +9,18 @@ OIDC identity provider for the sibling apps: Spring Authorization Server with **
 Java 25, Spring Boot 4.2.0, Spring Security 7.2.0 (the Authorization Server is part of Security 7: `spring-security-oauth2-authorization-server:7.2.0`), Spring MVC, Spring JDBC (no JPA), Flyway, PostgreSQL 17, Jackson 3. Package `com.javanix.idp`, artifact `com.javanix:auth-server`.
 
 ## Run
-The local environment lives in [`../local`](../local): a k3d cluster where [`../scripts/install.sh`](../scripts/install.sh) installs the shared Postgres (CloudNativePG) and this server with Helm, using the values in [`../envs`](../envs). The Helm chart of this app is in [`chart/`](chart). Needs `docker`, `k3d`, `kubectl`, `helm`.
+The local environment lives in the sibling repository [`infrastructure`](https://github.com/davydov-vyacheslav/javanix-infrastructure) (checked out next to this one as `../infrastructure`): a k3d cluster with the shared Postgres (CloudNativePG), the Secrets this server needs, and the other apps. `infrastructure/local/up.sh` builds this repository's image (`deploy/Dockerfile`, context = the repository root), deploys the chart in [`deploy/chart/`](deploy/chart) with [`deploy/local/values-local.yaml`](deploy/local/values-local.yaml) and waits for it. Needs `docker`, `k3d`, `kubectl`, `helm`.
 
 ```bash
-# ../local/.env (git-ignored):
+# ../infrastructure/local/.env (git-ignored):
 #   GITHUB_CLIENT_ID=...        GitHub OAuth App, callback http://localhost:9000/login/oauth2/code/github
 #   GITHUB_CLIENT_SECRET=...
-../local/up.sh                  # idempotent: cluster, Secrets, image build, then scripts/install.sh local
-../scripts/install.sh local     # after editing charts/, envs/ or chart/ (no image rebuild)
-../local/down.sh                # deletes the cluster and its data
+../infrastructure/local/up.sh                 # idempotent: cluster, platform, Secrets, then this server
+../infrastructure/local/redeploy.sh idp       # after editing this repository: rebuild the image and roll it out (fresh tag per build)
+../infrastructure/local/down.sh               # deletes the cluster and its data
 ```
 
-Without real GitHub credentials the app still starts; only the GitHub login hop cannot complete. `local/values/auth-server.yaml` configures two local clients: `demo-app` (public, PKCE, redirect `http://localhost:8081/login/oauth2/code/idp`) and `m2m` (client credentials, secret `m2m-secret`).
+Without real GitHub credentials the app still starts; only the GitHub login hop cannot complete. `deploy/local/values-local.yaml` configures the local clients: the apps of the portal (`rwx`, `skills`, `pinmap`), and two more,: `demo-app` (public, PKCE, redirect `http://localhost:8081/login/oauth2/code/idp`) and `m2m` (client credentials, secret `m2m-secret`).
 
 ```bash
 curl -u m2m:m2m-secret -d grant_type=client_credentials -d scope=api http://localhost:9000/oauth2/token
@@ -95,7 +95,7 @@ Not covered by the automated tests: the call to GitHub itself (verified by hand 
 - **Disable a user:** `update users set disabled_at = now() where id = '<uuid>';` blocks new logins only. Existing refresh tokens keep working until revoked: also `delete from oauth2_authorization where principal_name = '<uuid>';` (by design of the stock services, not automated yet, see TODO).
 - **Probes:** `GET /.well-known/openid-configuration` is unauthenticated and returns 200; the Actuator exposes only `prometheus`, on the management port 8081 (container-only; `MANAGEMENT_SERVER_PORT` is set by the chart; the default is 0, a random port, because AOT decides at build time and needs a port different from the app's). Added 2026-12-02 so the platform can scrape the IdP; the footprint with it was not re-measured.
 - **Migrations** run at startup (Flyway).
-- **Release the image:** `scripts/release.sh auth-server <major|minor|patch>` pushes the tag `auth-server-vX.Y.Z`; `auth-server-publish.yml` builds `ghcr.io/davydov-vyacheslav/auth-server:X.Y.Z` (and `X.Y`). `pom.xml` keeps the placeholder `${revision}`: the tag is the only version. Production sets `image.tag: X.Y.Z` in its env values; `edge` and `sha-<7>` are for debugging only. Details: [release runbook](../docs/runbooks/release.md).
+- **Versioning and release:** the version is the git tag `vX.Y.Z` of this repository, nothing else: `pom.xml` keeps the placeholder `${revision}` (the build passes `-Drevision`), and `deploy/chart/Chart.yaml` is stamped at package time. Release with `scripts/release.sh idp <major|minor|patch>` from the infrastructure repository (it checks that this repository is clean, on main and pushed, and pushes the annotated tag). `.github/workflows/ci.yml` then builds `ghcr.io/<owner>/auth-server:X.Y.Z` (and `X.Y`) and pushes the chart `oci://ghcr.io/<owner>/charts/auth-server:X.Y.Z` of the same version. Main builds `edge` and `sha-<7>` (debugging only). Production sets `image.tag: X.Y.Z`. Details: the release runbook in the infrastructure repository (`docs/runbooks/release.md`). To take a newer `portal-lib`, bump the dependency in `deploy/chart/Chart.yaml` and run `helm dependency update deploy/chart`.
 
 ## Footprint and tuning
 
@@ -200,7 +200,7 @@ Verified:
 
 - The 22 automated tests above.
 - A real login through GitHub on 2026-12-01, twice: authorization code + PKCE exchange for `demo-app`; `sub` is a UUID equal to `users.id`, `github_id` is unchanged (integer), the second login gave the same `sub`, and `users`/`credentials` stayed at one row each. The authorize URL was driven by hand and the code caught on `localhost:8081`.
-- The image builds (`docker build`); the old docker-compose stack served tokens and discovery. The k3d setup in `../local` has not been run yet.
+- The image builds (`docker build`); the old docker-compose stack served tokens and discovery. The k3d setup of the infrastructure repository has been run; the move of this server into its own repository (2026-12-05) was checked with `helm lint` and `helm template` only, `up.sh` was not re-run.
 
 Not verified:
 
