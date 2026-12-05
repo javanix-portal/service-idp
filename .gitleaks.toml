@@ -1,5 +1,5 @@
 # Extends the default ruleset. The only allowlisted match is the documented local-development client (m2m) of the
-# smoke test `curl -u m2m:m2m-secret ...`: its secret exists only in the local k3d cluster (infrastructure repository, local/up.sh).
+# smoke test `curl -u m2m:m2m-secret ...`: its secret exists only in the local k3d cluster (infrastructure repository, scripts/local/up.sh).
 [extend]
 useDefault = true
 

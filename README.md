@@ -9,15 +9,15 @@ OIDC identity provider for the sibling apps: Spring Authorization Server with **
 Java 25, Spring Boot 4.2.0, Spring Security 7.2.0 (the Authorization Server is part of Security 7: `spring-security-oauth2-authorization-server:7.2.0`), Spring MVC, Spring JDBC (no JPA), Flyway, PostgreSQL 17, Jackson 3. Package `com.javanix.idp`, artifact `com.javanix:auth-server`.
 
 ## Run
-The local environment lives in the sibling repository [`infrastructure`](https://github.com/davydov-vyacheslav/javanix-infrastructure) (checked out next to this one as `../infrastructure`): a k3d cluster with the shared Postgres (CloudNativePG), the Secrets this server needs, and the other apps. `infrastructure/local/up.sh` builds this repository's image (`deploy/Dockerfile`, context = the repository root), deploys the chart in [`deploy/chart/`](deploy/chart) with [`deploy/local/values-local.yaml`](deploy/local/values-local.yaml) and waits for it. Needs `docker`, `k3d`, `kubectl`, `helm`.
+The local environment lives in the sibling repository [`infrastructure`](https://github.com/davydov-vyacheslav/javanix-infrastructure) (checked out next to this one as `../infrastructure`): a k3d cluster with the shared Postgres (CloudNativePG), the Secrets this server needs, and the other apps. `infrastructure/scripts/local/up.sh` builds this repository's image (`deploy/Dockerfile`, context = the repository root), deploys the chart in [`deploy/chart/`](deploy/chart) with [`deploy/local/values-local.yaml`](deploy/local/values-local.yaml) and waits for it. Needs `docker`, `k3d`, `kubectl`, `helm`.
 
 ```bash
-# ../infrastructure/local/.env (git-ignored):
+# ../infrastructure/scripts/local/.env (git-ignored):
 #   GITHUB_CLIENT_ID=...        GitHub OAuth App, callback http://localhost:9000/login/oauth2/code/github
 #   GITHUB_CLIENT_SECRET=...
-../infrastructure/local/up.sh                 # idempotent: cluster, platform, Secrets, then this server
-../infrastructure/local/redeploy.sh idp       # after editing this repository: rebuild the image and roll it out (fresh tag per build)
-../infrastructure/local/down.sh               # deletes the cluster and its data
+../infrastructure/scripts/local/up.sh                 # idempotent: cluster, platform, Secrets, then this server
+../infrastructure/scripts/local/redeploy.sh idp       # after editing this repository: rebuild the image and roll it out (fresh tag per build)
+../infrastructure/scripts/local/down.sh               # deletes the cluster and its data
 ```
 
 Without real GitHub credentials the app still starts; only the GitHub login hop cannot complete. `deploy/local/values-local.yaml` configures the local clients: the apps of the portal (`rwx`, `skills`, `pinmap`), and two more,: `demo-app` (public, PKCE, redirect `http://localhost:8081/login/oauth2/code/idp`) and `m2m` (client credentials, secret `m2m-secret`).

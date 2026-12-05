@@ -4,7 +4,7 @@ What is still open for the identity provider (service-idp). Ordered by when it i
 
 ## Before the first deployment (Helm / k3s stage)
 
-- [ ] **Signing key from a Kubernetes Secret.** Boot generates an RSA signing key at every start (no `jwkSource` bean yet), so all tokens die on restart and the apps' cached JWKS goes stale. Decision: PEM from a Secret (mounted file or env) with a stable `kid`. To settle: rotation (publish old and new key in the JWKS during an overlap) and how the key is provisioned for local runs (`local/up.sh`).
+- [ ] **Signing key from a Kubernetes Secret.** Boot generates an RSA signing key at every start (no `jwkSource` bean yet), so all tokens die on restart and the apps' cached JWKS goes stale. Decision: PEM from a Secret (mounted file or env) with a stable `kid`. To settle: rotation (publish old and new key in the JWKS during an overlap) and how the key is provisioned for local runs (`scripts/local/up.sh`).
 - [ ] **Sessions with more than one replica.** The login and authorize flow uses the in-memory `HttpSession`, so a second replica needs sticky sessions or a shared session store (for example Spring Session JDBC). Decide, or run one replica.
 - [ ] **Secrets and configuration as Kubernetes objects:** GitHub OAuth App credentials, client secrets (encoded with `{bcrypt}`), the clients list as ConfigMap, DB credentials.
 - [ ] **HTTPS ingress settings:** `issuer` in the chart values (`spring.security.oauth2.authorizationserver.issuer`), `forwardHeadersStrategy: framework`, `sessionCookieSecure: true`; the GitHub OAuth App callback for the real host.
