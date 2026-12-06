@@ -3,6 +3,9 @@ package com.javanix.idp;
 import java.util.ArrayList;
 import java.util.List;
 
+import com.nimbusds.jose.jwk.source.JWKSource;
+import com.nimbusds.jose.proc.SecurityContext;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerProperties;
@@ -11,6 +14,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.client.authentication.OAuth2AuthenticationToken;
@@ -20,6 +24,8 @@ import org.springframework.security.oauth2.core.oidc.OidcScopes;
 import org.springframework.security.oauth2.core.oidc.StandardClaimNames;
 import org.springframework.security.oauth2.core.oidc.endpoint.OidcParameterNames;
 import org.springframework.security.oauth2.core.user.OAuth2User;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationConsentService;
 import org.springframework.security.oauth2.server.authorization.JdbcOAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.client.InMemoryRegisteredClientRepository;
@@ -31,6 +37,7 @@ import org.springframework.security.oauth2.server.authorization.settings.TokenSe
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.logout.LogoutFilter;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 
@@ -56,7 +63,14 @@ class SecurityConfig {
 	/** Authorization server endpoints (/oauth2/*, /.well-known/*, jwks). Unauthenticated browsers go to GitHub. */
 	@Bean
 	@Order(1)
-	SecurityFilterChain authorizationServerChain(HttpSecurity http) {
+	SecurityFilterChain authorizationServerChain(HttpSecurity http, JWKSource<SecurityContext> jwkSource,
+			AuthorizationServerSettings settings, RegisteredClientRepository clients, JdbcClient jdbc) {
+		// signature and key only: expiry is accepted for a logout hint and the issuer is compared by the filter
+		NimbusJwtDecoder hintDecoder = NimbusJwtDecoder.withJwkSource(jwkSource).build();
+		hintDecoder.setJwtValidator((jwt) -> OAuth2TokenValidatorResult.success());
+		// where the library registers its own logout endpoint, added first so that endpoint is never reached
+		http.addFilterBefore(new RpLogoutFilter(settings.getOidcLogoutEndpoint(), hintDecoder, settings.getIssuer(), clients, jdbc),
+				LogoutFilter.class);
 		http.oauth2AuthorizationServer((as) -> {
 			http.securityMatcher(as.getEndpointsMatcher());
 			as.oidc(Customizer.withDefaults());
