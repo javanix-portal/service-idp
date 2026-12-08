@@ -106,8 +106,10 @@ class RpLogoutFilter extends OncePerRequestFilter {
 			signedOut(response);
 			return;
 		}
-		String target = request.getParameter("post_logout_redirect_uri");
-		if (target == null || !client.getPostLogoutRedirectUris().contains(target)) {
+		String requested = request.getParameter("post_logout_redirect_uri");
+		// redirect to the registered value itself (picked from the client's list), never to the request's string
+		String target = client.getPostLogoutRedirectUris().stream().filter((uri) -> uri.equals(requested)).findFirst().orElse(null);
+		if (target == null) {
 			signedOut(response);
 			return;
 		}

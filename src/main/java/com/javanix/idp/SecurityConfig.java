@@ -49,14 +49,14 @@ class SecurityConfig {
 	 * The actuator lives on its own management port (never published, only the monitoring namespace reaches it) but
 	 * the parent context's filter chains apply there too: without this one Prometheus is redirected to the GitHub login.
 	 * Only the {@code prometheus} endpoint is exposed (application.yml). On the app port nothing serves /actuator, so
-	 * permitting it there yields a 404, not data.
+	 * permitting it there yields a 404, not data. CSRF protection stays on (default): Prometheus only sends GET, which it
+	 * never blocks, and nothing here is state-changing or session-based.
 	 */
 	@Bean
 	@Order(0)
 	SecurityFilterChain managementChain(HttpSecurity http) {
 		http.securityMatcher("/actuator/**");
 		http.authorizeHttpRequests((a) -> a.anyRequest().permitAll());
-		http.csrf((c) -> c.disable());
 		return http.build();
 	}
 
