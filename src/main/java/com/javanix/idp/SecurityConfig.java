@@ -42,7 +42,7 @@ import org.springframework.security.web.authentication.LoginUrlAuthenticationEnt
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
 
 @Configuration
-@EnableConfigurationProperties(OAuth2AuthorizationServerProperties.class)
+@EnableConfigurationProperties({ OAuth2AuthorizationServerProperties.class, BackchannelLogoutProperties.class })
 class SecurityConfig {
 
 	/**
@@ -64,12 +64,14 @@ class SecurityConfig {
 	@Bean
 	@Order(1)
 	SecurityFilterChain authorizationServerChain(HttpSecurity http, JWKSource<SecurityContext> jwkSource,
-			AuthorizationServerSettings settings, RegisteredClientRepository clients, JdbcClient jdbc) {
+			AuthorizationServerSettings settings, RegisteredClientRepository clients, JdbcClient jdbc,
+			BackchannelLogout backchannelLogout) {
 		// signature and key only: expiry is accepted for a logout hint and the issuer is compared by the filter
 		NimbusJwtDecoder hintDecoder = NimbusJwtDecoder.withJwkSource(jwkSource).build();
 		hintDecoder.setJwtValidator((jwt) -> OAuth2TokenValidatorResult.success());
 		// where the library registers its own logout endpoint, added first so that endpoint is never reached
-		http.addFilterBefore(new RpLogoutFilter(settings.getOidcLogoutEndpoint(), hintDecoder, settings.getIssuer(), clients, jdbc),
+		http.addFilterBefore(new RpLogoutFilter(settings.getOidcLogoutEndpoint(), hintDecoder, settings.getIssuer(), clients, jdbc,
+					backchannelLogout),
 				LogoutFilter.class);
 		http.oauth2AuthorizationServer((as) -> {
 			http.securityMatcher(as.getEndpointsMatcher());
@@ -99,7 +101,7 @@ class SecurityConfig {
 	 */
 	@Bean
 	RegisteredClientRepository registeredClientRepository(OAuth2AuthorizationServerProperties properties,
-			@Value("${idp.allow-noop-secrets:false}") boolean allowNoopSecrets) {
+			BackchannelLogoutProperties backchannel, @Value("${idp.allow-noop-secrets:false}") boolean allowNoopSecrets) {
 		List<RegisteredClient> clients = new ArrayList<>();
 		properties.getClient().forEach((key, client) -> {
 			OAuth2AuthorizationServerProperties.Registration registration = client.getRegistration();
@@ -116,10 +118,14 @@ class SecurityConfig {
 			registration.getRedirectUris().forEach(builder::redirectUri);
 			registration.getPostLogoutRedirectUris().forEach(builder::postLogoutRedirectUri);
 			registration.getScopes().forEach(builder::scope);
-			builder.clientSettings(ClientSettings.builder()
+			ClientSettings.Builder settings = ClientSettings.builder()
 				.requireProofKey(client.isRequireProofKey())
-				.requireAuthorizationConsent(client.isRequireAuthorizationConsent())
-				.build());
+				.requireAuthorizationConsent(client.isRequireAuthorizationConsent());
+			String logoutUri = backchannel.backchannelLogoutUris().get(key);
+			if (logoutUri != null && !logoutUri.isBlank()) {
+				settings.setting(BackchannelLogout.URI_SETTING, BackchannelLogout.validated(key, logoutUri).toString());
+			}
+			builder.clientSettings(settings.build());
 			OAuth2AuthorizationServerProperties.Token token = client.getToken();
 			builder.tokenSettings(TokenSettings.builder()
 				.reuseRefreshTokens(token.isReuseRefreshTokens())
@@ -140,6 +146,13 @@ class SecurityConfig {
 			throw new IllegalStateException("client '" + clientKey + "': the secret must be encoded ({bcrypt}...); "
 					+ "set idp.allow-noop-secrets=true only for local development");
 		}
+	}
+
+	/** Sends the back-channel logout notifications; the clients to tell are the keys of {@code idp.backchannel-logout-uris}. */
+	@Bean
+	BackchannelLogout backchannelLogout(RegisteredClientRepository clients, BackchannelLogoutProperties properties,
+			JWKSource<SecurityContext> jwkSource) {
+		return new BackchannelLogout(clients, properties.backchannelLogoutUris(), jwkSource);
 	}
 
 	@Bean

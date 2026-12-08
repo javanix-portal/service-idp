@@ -5,9 +5,12 @@
   Per client the chart fills in defaults (authorization_code + refresh_token, openid+profile, PKCE required, rotating
   refresh tokens, client_secret_basic when a secretKey is given and none otherwise); anything given in values wins.
   A client's secret is never rendered here: it is a mounted file (see _helpers.tpl).
+  `backchannelLogoutUri` (per client, optional) is not part of Boot's schema: it is rendered into idp.backchannel-logout-uris.<key>,
+  the URL the IdP POSTs the OIDC back-channel logout token to when the user signs out (use the app's in-cluster address).
 */ -}}
 {{- if not .Values.clients }}{{ fail "clients: at least one client is required" }}{{ end }}
 {{- $clients := dict }}
+{{- $logoutUris := dict }}
 {{- range $key, $client := .Values.clients }}
 {{- $defaults := dict
       "registration" (dict "client-id" $key
@@ -16,7 +19,8 @@
                            "scopes" (list "openid" "profile"))
       "require-proof-key" true
       "token" (dict "reuse-refresh-tokens" false) }}
-{{- $_ := set $clients $key (mergeOverwrite $defaults (deepCopy (omit $client "secretKey"))) }}
+{{- $_ := set $clients $key (mergeOverwrite $defaults (deepCopy (omit $client "secretKey" "backchannelLogoutUri"))) }}
+{{- with $client.backchannelLogoutUri }}{{- $_ := set $logoutUris $key . }}{{- end }}
 {{- end }}
 {{- $server := dict "client" $clients }}
 {{- with .Values.issuer }}{{- $_ := set $server "issuer" . }}{{- end }}
@@ -25,7 +29,7 @@
       "spring" (dict "config" (dict "import" "configtree:/secrets/")
                      "datasource" (dict "url" $url)
                      "security" (dict "oauth2" (dict "authorizationserver" $server)))
-      "idp" (dict "allow-noop-secrets" .Values.allowNoopClientSecrets)
+      "idp" (dict "allow-noop-secrets" .Values.allowNoopClientSecrets "backchannel-logout-uris" $logoutUris)
       "server" (dict "request" (dict "header" (dict "forwarded" (dict "strategy" .Values.forwardHeadersStrategy)))
                      "servlet" (dict "session" (dict "cookie" (dict "secure" .Values.sessionCookieSecure)))) }}
 apiVersion: v1

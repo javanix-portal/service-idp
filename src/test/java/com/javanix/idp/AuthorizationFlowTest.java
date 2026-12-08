@@ -412,8 +412,13 @@ class AuthorizationFlowTest extends PostgresTestBase {
 				hint(this.jwkSource, "http://localhost:9000", "unknown-client", sub, later),
 				real.substring(0, real.lastIndexOf('.') + 1), "garbage", accessToken, "");
 
+		// loginAndGetTokens leaves its principal in the thread's test security context, which MockMvc applies to every
+		// later request: clear it, the requests below have no login at all
+		org.springframework.security.test.context.TestSecurityContextHolder.clearContext();
 		for (String hint : bad) {
-			MockHttpSession session = sessionOf(login);
+			// no IdP login session here: with one, the logout is the user's own and removes their authorizations (single
+			// logout); the hint alone must never be enough when it is not valid
+			MockHttpSession session = new MockHttpSession();
 			MvcResult result = logout(hint, APP_HOME, session);
 			assertSignedOutPage(result);
 			assertThat(session.isInvalid()).as("session ended for hint %s", hint).isTrue();

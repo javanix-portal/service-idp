@@ -2,6 +2,15 @@
 
 The version of a release is its git tag (`vX.Y.Z`); the history up to `v0.1.4` is in git.
 
+## [0.1.6]
+
+### Added
+- **OIDC Back-Channel Logout (OP side).** Signing out at the IdP now ends the apps' own sessions too. On every request to `/connect/logout` with a known user (the IdP session's principal, else the verified hint of a registered client) the IdP POSTs `logout_token=<jwt>` (form-encoded) to the back-channel logout URI of every client that has one, asynchronously with 3 s timeouts and one retry; a failing or unreachable client only logs a warning (client key and status). The token is an RS256 JWT with header `typ: logout+jwt` and the claims `iss`, `aud` (the client id), `iat`, `exp` (2 minutes), `jti`, `sub`, `events` (`{"http://schemas.openid.net/event/backchannel-logout": {}}`), no `nonce`. Every configured client is told because the IdP does not know which apps hold a session (authorization rows are purged after a day).
+- Configuration: `idp.backchannel-logout-uris.<clientKey>` (http or https with a host, else startup fails); chart: `clients.<key>.backchannelLogoutUri`, set in `deploy/local/values-local.yaml` for rwx, skills and pinmap to their in-cluster addresses.
+
+### Changed
+- Logout deletes the user's authorizations for **all** clients (it was the initiating client only), and it does so for the IdP session's user even without a valid hint. A hint still counts only when it names a registered client.
+
 ## [0.1.5]
 
 ### Fixed

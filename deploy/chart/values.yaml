@@ -53,9 +53,13 @@ networkPolicy:
 # client's internal id: never rename it. A client with `secretKey` is confidential (client_secret_basic) and reads
 # its secret, already encoded with an id prefix ({bcrypt}...), from that key of clientSecrets.existingSecret.
 # Defaults per client: see templates/configmap.yaml. At least one client is required.
+# `backchannelLogoutUri` (optional, not Boot's schema): where the IdP POSTs the OIDC back-channel logout token when the user
+# signs out, so the app ends its own sessions of that user; the app's in-cluster address (http(s) with a host), e.g.
+# http://rwx.rwx.svc.cluster.local/api/v1/auth/oidc/backchannel-logout. The app's NetworkPolicy must admit this namespace.
 clients: {}
 #  rwx:
 #    secretKey: rwx
+#    backchannelLogoutUri: http://rwx.rwx.svc.cluster.local/api/v1/auth/oidc/backchannel-logout
 #    registration:
 #      redirect-uris: [https://rwx.example.com/login/oauth2/code/idp]
 #      post-logout-redirect-uris: [https://rwx.example.com/]
