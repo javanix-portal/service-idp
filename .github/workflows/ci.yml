@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     # pull requests only build; packages: write is needed for the push on main and tags
     permissions:
-      contents: read
+      contents: write   # github-release creates the GitHub Release of a tag
       packages: write
     env:
       PUSH: ${{ github.event_name != 'pull_request' }}
