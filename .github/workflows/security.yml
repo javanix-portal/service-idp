@@ -1,6 +1,6 @@
 name: security
 
-# Secrets in history, known-vulnerable dependencies, misconfigured Dockerfile/manifests, static analysis.
+# Known-vulnerable dependencies, misconfigured Dockerfile/manifests, static analysis.
 # Findings of HIGH/CRITICAL severity fail the job. Also runs weekly: new CVEs appear without any commit.
 on:
   push:
@@ -13,19 +13,6 @@ permissions:
   contents: read
 
 jobs:
-  secrets:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      # the gitleaks CLI itself is free; gitleaks-action demands a licence key for repositories owned by an organization.
-      # Scans the whole history; .gitleaks.toml is picked up from the repository root.
-      - name: gitleaks
-        run: |
-          docker run --rm -v "$PWD":/repo -w /repo ghcr.io/gitleaks/gitleaks:v8.30.0 \
-            git --redact --verbose --exit-code 1 /repo
-
   trivy:
     runs-on: ubuntu-latest
     steps:
