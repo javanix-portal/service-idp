@@ -1,6 +1,6 @@
 name: gitleaks
 
-# Secrets in history. The logic lives in javanix-portal/infrastructure (reusable workflow), the version of gitleaks is bumped there once.
+# Secrets in history. The logic lives in javanix-portal/internal-ci (reusable workflow), the version of gitleaks is bumped there once.
 # Also runs weekly: new rules appear without any commit.
 on:
   push:
@@ -15,4 +15,4 @@ permissions:
 
 jobs:
   gitleaks:
-    uses: javanix-portal/infrastructure/.github/workflows/gitleaks-scan.yml@main
+    uses: javanix-portal/internal-ci/.github/workflows/gitleaks-scan.yml@v1
