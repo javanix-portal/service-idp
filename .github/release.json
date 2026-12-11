@@ -1,0 +1,10 @@
+{
+  "components": {
+    "idp": {
+      "tag-prefix": "v",
+      "changelog": "CHANGELOG.md",
+      "version-files": [],
+      "readme-examples": []
+    }
+  }
+}

@@ -1,6 +1,8 @@
 # Changelog
 
-The version of a release is its git tag (`vX.Y.Z`); the history up to `v0.1.4` is in git.
+The version of a release is its git tag (`vX.Y.Z`), made when the pull request of the Release button (Actions > release) is merged; write the notes under `## [Unreleased]`; the history up to `v0.1.4` is in git.
+
+## [Unreleased]
 
 ## [0.1.6]
 

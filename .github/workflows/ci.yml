@@ -2,8 +2,8 @@ name: ci
 
 # Image and chart of the identity provider. The release version is the git tag vX.Y.Z and nothing else: pom.xml keeps a
 # placeholder (${revision}) that the build overrides, and Chart.yaml is stamped at package time, so there is no second
-# copy of the number to forget. Same rule as the other portal services (scripts/release.sh idp <major|minor|patch> in the
-# infrastructure repository pushes the tag).
+# copy of the number to forget. Same rule as the other portal services (the Release button, release.yml, makes the
+# tag from the merged release pull request).
 #
 # Image ghcr.io/<owner>/auth-server: X.Y.Z and X.Y for a release, edge and sha-<7> for main.
 # Chart oci://ghcr.io/<owner>/charts/auth-server:X.Y.Z, published only for a release, after the image.
