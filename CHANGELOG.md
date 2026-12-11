@@ -4,6 +4,10 @@ The version of a release is its git tag (`vX.Y.Z`), made when the pull request o
 
 ## [Unreleased]
 
+## [0.1.8] (2026-12-11)
+
+- No changes were recorded for this release.
+
 ## [0.1.7] (2026-12-11)
 
 - No changes were recorded for this release.
