@@ -76,6 +76,7 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository_owner }}/auth-server
           # no latest; X.Y moves with every patch release, a prerelease (X.Y.Z-rc.1) never takes it
+          flavor: latest=false
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
@@ -88,6 +89,8 @@ jobs:
           context: .
           file: deploy/Dockerfile
           platforms: linux/amd64
+          provenance: false   # no attestation manifests: a release is one tagged version in GHCR, no untagged children
+          sbom: false
           push: ${{ env.PUSH == 'true' }}
           build-args: |
             APP_VERSION=${{ steps.version.outputs.value }}
