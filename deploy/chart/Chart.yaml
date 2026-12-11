@@ -7,6 +7,6 @@ version: 0.0.0
 appVersion: 0.0.0
 dependencies:
   - name: portal-lib
-    version: 0.3.1
+    version: 0.3.3
     # public OCI chart published by the portal; `helm dependency build` pulls it (Chart.lock pins the digest)
     repository: oci://ghcr.io/javanix-portal/charts
