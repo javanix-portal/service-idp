@@ -2,7 +2,6 @@ package com.javanix.idp;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -16,7 +15,6 @@ import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
@@ -26,7 +24,6 @@ import org.springframework.security.web.servlet.util.matcher.PathPatternRequestM
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
-import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
 import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.UriUtils;
 
@@ -47,9 +44,7 @@ class RpLogoutFilter extends OncePerRequestFilter {
 
 	private final RequestMatcher matcher;
 
-	private final NimbusJwtDecoder decoder;
-
-	private final String configuredIssuer;
+	private final IdTokenHint hints;
 
 	private final RegisteredClientRepository clients;
 
@@ -65,8 +60,7 @@ class RpLogoutFilter extends OncePerRequestFilter {
 			JdbcClient jdbc, BackchannelLogout backchannelLogout) {
 		PathPatternRequestMatcher.Builder paths = PathPatternRequestMatcher.withDefaults();
 		this.matcher = new OrRequestMatcher(paths.matcher(HttpMethod.GET, endpoint), paths.matcher(HttpMethod.POST, endpoint));
-		this.decoder = decoder;
-		this.configuredIssuer = configuredIssuer;
+		this.hints = new IdTokenHint(decoder, configuredIssuer);
 		this.clients = clients;
 		this.jdbc = jdbc;
 		this.backchannelLogout = backchannelLogout;
@@ -79,7 +73,7 @@ class RpLogoutFilter extends OncePerRequestFilter {
 			chain.doFilter(request, response);
 			return;
 		}
-		Jwt hint = verifiedHint(request);
+		Jwt hint = this.hints.verified(request);
 		RegisteredClient client = (hint != null) ? this.clients.findByClientId(hint.getAudience().get(0)) : null;
 
 		// the user: the IdP session's principal (its name is the internal id, the token sub), else the verified hint
@@ -99,7 +93,7 @@ class RpLogoutFilter extends OncePerRequestFilter {
 			// single logout: the authorizations of this user for every client (refresh tokens, codes) go, and every
 			// client with a back-channel logout URI is told, so the apps end their own sessions of that user too
 			this.jdbc.sql("delete from oauth2_authorization where principal_name = ?").param(sub).update();
-			this.backchannelLogout.notifyClients(sub, issuer(request));
+			this.backchannelLogout.notifyClients(sub, this.hints.issuer(request));
 		}
 
 		if (client == null) {
@@ -119,34 +113,6 @@ class RpLogoutFilter extends OncePerRequestFilter {
 			redirect.queryParam("state", UriUtils.encode(state, StandardCharsets.UTF_8));
 		}
 		response.sendRedirect(redirect.build(true).toUriString());
-	}
-
-	/** The hint when it is a signed ID token of this server for exactly one audience, else null. Expiry is not checked. */
-	private Jwt verifiedHint(HttpServletRequest request) {
-		String token = request.getParameter("id_token_hint");
-		if (token == null || token.isBlank()) {
-			return null;
-		}
-		try {
-			Jwt jwt = this.decoder.decode(token);
-			List<String> audience = jwt.getAudience();
-			// access tokens carry a scope claim; only an ID token counts as a hint
-			boolean idToken = audience != null && audience.size() == 1 && jwt.getSubject() != null && !jwt.hasClaim("scope");
-			return (idToken && issuerOk(jwt, request)) ? jwt : null;
-		}
-		catch (JwtException ex) {
-			return null;
-		}
-	}
-
-	private boolean issuerOk(Jwt jwt, HttpServletRequest request) {
-		return issuer(request).equals(jwt.getIssuer() != null ? jwt.getIssuer().toString() : null);
-	}
-
-	/** The issuer of the tokens: the configured one, else derived from the request, as the library does. */
-	private String issuer(HttpServletRequest request) {
-		return (this.configuredIssuer != null) ? this.configuredIssuer
-				: ServletUriComponentsBuilder.fromContextPath(request).build().toUriString();
 	}
 
 	private static void signedOut(HttpServletResponse response) throws IOException {

@@ -42,6 +42,13 @@ class BackchannelLogout {
 
 	static final String EVENT = "http://schemas.openid.net/event/backchannel-logout";
 
+	/**
+	 * Extra event of an account-deletion token: the user's account no longer exists, so the client erases that user's
+	 * data. The same token also carries {@link #EVENT}, so a receiver that only knows back-channel logout still ends the
+	 * sessions and answers 2xx.
+	 */
+	static final String ACCOUNT_DELETED_EVENT = "urn:javanix-portal:event:account-deleted";
+
 	private static final Logger log = LoggerFactory.getLogger(BackchannelLogout.class);
 
 	private static final Duration TIMEOUT = Duration.ofSeconds(3);
@@ -93,6 +100,43 @@ class BackchannelLogout {
 	}
 
 	String logoutToken(String clientId, String sub, String issuer) {
+		return token(clientId, sub, issuer, Map.of(EVENT, Map.of()));
+	}
+
+	/** A logout token that also carries the account-deleted event. */
+	String accountDeletedToken(String clientId, String sub, String issuer) {
+		return token(clientId, sub, issuer, Map.of(EVENT, Map.of(), ACCOUNT_DELETED_EVENT, Map.of()));
+	}
+
+	/** Keys of the clients that have a back-channel URI. */
+	List<String> clientKeys() {
+		return this.clientKeys;
+	}
+
+	/**
+	 * Sends the account-deletion token to one client and waits for the answer. True when the client answered 2xx, or when
+	 * there is nobody to tell (client removed or without a URI since the notice was queued); false when it is down.
+	 */
+	boolean deliverAccountDeleted(String clientKey, String sub, String issuer) {
+		RegisteredClient client = this.clients.findById(clientKey);
+		if (client == null || !(client.getClientSettings().getSetting(URI_SETTING) instanceof String uri)) {
+			return true;
+		}
+		try {
+			HttpRequest request = request(URI.create(uri), accountDeletedToken(client.getClientId(), sub, issuer));
+			return this.http.send(request, HttpResponse.BodyHandlers.discarding()).statusCode() / 100 == 2;
+		}
+		catch (java.io.IOException | RuntimeException ex) {
+			log.warn("Account deletion notice to client {} failed: {}", clientKey, ex.getClass().getSimpleName());
+			return false;
+		}
+		catch (InterruptedException ex) {
+			Thread.currentThread().interrupt();
+			return false;
+		}
+	}
+
+	private String token(String clientId, String sub, String issuer, Map<String, Object> events) {
 		Instant now = Instant.now();
 		JwtClaimsSet claims = JwtClaimsSet.builder()
 			.issuer(issuer)
@@ -101,19 +145,23 @@ class BackchannelLogout {
 			.expiresAt(now.plus(TOKEN_LIFETIME))
 			.id(UUID.randomUUID().toString())
 			.subject(sub)
-			.claim("events", Map.of(EVENT, Map.of()))
+			.claim("events", events)
 			.build();
 		JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256).type("logout+jwt").build();
 		return this.encoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
 	}
 
-	private void send(String key, URI uri, String token, boolean retry) {
-		HttpRequest request = HttpRequest.newBuilder(uri)
+	private static HttpRequest request(URI uri, String token) {
+		return HttpRequest.newBuilder(uri)
 			.timeout(TIMEOUT)
 			.header("Content-Type", "application/x-www-form-urlencoded")
 			.header("Cache-Control", "no-store")
 			.POST(HttpRequest.BodyPublishers.ofString("logout_token=" + URLEncoder.encode(token, StandardCharsets.UTF_8)))
 			.build();
+	}
+
+	private void send(String key, URI uri, String token, boolean retry) {
+		HttpRequest request = request(uri, token);
 		CompletableFuture<HttpResponse<Void>> future = this.http.sendAsync(request, HttpResponse.BodyHandlers.discarding());
 		future.whenComplete((response, error) -> {
 			boolean ok = error == null && response.statusCode() / 100 == 2;

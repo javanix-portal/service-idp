@@ -12,6 +12,7 @@ import org.springframework.boot.security.oauth2.server.authorization.autoconfigu
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -37,6 +38,10 @@ import org.springframework.security.oauth2.server.authorization.settings.TokenSe
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
+import org.springframework.security.web.context.SecurityContextHolderFilter;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.authentication.logout.LogoutFilter;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
 import org.springframework.security.web.util.matcher.MediaTypeRequestMatcher;
@@ -60,15 +65,41 @@ class SecurityConfig {
 		return http.build();
 	}
 
+	/** Signature and key only: expiry is accepted for a hint, the issuer and audience are compared by the callers. */
+	private static NimbusJwtDecoder hintDecoder(JWKSource<SecurityContext> jwkSource) {
+		NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSource(jwkSource).build();
+		decoder.setJwtValidator((jwt) -> OAuth2TokenValidatorResult.success());
+		return decoder;
+	}
+
+	/**
+	 * {@code POST /account/erase}, the app backends' server-to-server erase call. Its own chain: no login session and no
+	 * CSRF token (the client's HTTP Basic credentials, checked by the filter, are the proof; a cross-site browser cannot
+	 * send them), stateless. Only this one method and path are loosened; everything else stays in the other chains.
+	 */
+	@Bean
+	@Order(-1)
+	SecurityFilterChain accountEraseChain(HttpSecurity http, JWKSource<SecurityContext> jwkSource,
+			AuthorizationServerSettings settings, RegisteredClientRepository clients, AccountDeletion deletion,
+			@Value("${idp.account-deleted-url:}") String accountDeletedUrl) {
+		http.securityMatcher(PathPatternRequestMatcher.withDefaults().matcher(HttpMethod.POST, "/account/erase"));
+		http.csrf((csrf) -> csrf.disable());
+		http.sessionManagement((s) -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS));
+		http.authorizeHttpRequests((a) -> a.anyRequest().permitAll());
+		http.addFilterBefore(new AccountEraseFilter(new IdTokenHint(hintDecoder(jwkSource), settings.getIssuer()), clients,
+				deletion, accountDeletedUrl), AuthorizationFilter.class);
+		return http.build();
+	}
+
 	/** Authorization server endpoints (/oauth2/*, /.well-known/*, jwks). Unauthenticated browsers go to GitHub. */
 	@Bean
 	@Order(1)
 	SecurityFilterChain authorizationServerChain(HttpSecurity http, JWKSource<SecurityContext> jwkSource,
 			AuthorizationServerSettings settings, RegisteredClientRepository clients, JdbcClient jdbc,
 			BackchannelLogout backchannelLogout) {
-		// signature and key only: expiry is accepted for a logout hint and the issuer is compared by the filter
-		NimbusJwtDecoder hintDecoder = NimbusJwtDecoder.withJwkSource(jwkSource).build();
-		hintDecoder.setJwtValidator((jwt) -> OAuth2TokenValidatorResult.success());
+		NimbusJwtDecoder hintDecoder = hintDecoder(jwkSource);
+		// a session of an erased user must not authorize anything: login again
+		http.addFilterAfter(new StaleSessionGuard(jdbc), SecurityContextHolderFilter.class);
 		// where the library registers its own logout endpoint, added first so that endpoint is never reached
 		http.addFilterBefore(new RpLogoutFilter(settings.getOidcLogoutEndpoint(), hintDecoder, settings.getIssuer(), clients, jdbc,
 					backchannelLogout),
@@ -87,7 +118,9 @@ class SecurityConfig {
 	/** Everything else: login through GitHub (the only upstream), mapped to an internal user. */
 	@Bean
 	@Order(2)
-	SecurityFilterChain loginChain(HttpSecurity http, InternalUserService userService) {
+	SecurityFilterChain loginChain(HttpSecurity http, InternalUserService userService, JdbcClient jdbc) {
+		// a session of an erased user is dropped here, so the login starts again
+		http.addFilterAfter(new StaleSessionGuard(jdbc), SecurityContextHolderFilter.class);
 		http.authorizeHttpRequests((a) -> a.requestMatchers("/error").permitAll().anyRequest().authenticated());
 		http.oauth2Login((login) -> login.userInfoEndpoint((info) -> info.userService(userService)));
 		return http.build();

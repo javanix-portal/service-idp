@@ -4,6 +4,12 @@ The version of a release is its git tag (`vX.Y.Z`), made when the pull request o
 
 ## [Unreleased]
 
+- Account deletion with one confirmation, server to server: `POST /account/erase` (an app backend, HTTP Basic with its `client_id` and `client_secret`, form body `id_token_hint=<ID token>`; the hint must verify like the logout hint (our keys and issuer, an ID token, expiry ignored) and its single `aud` must be the authenticated client) erases the user named by `sub` and answers 200 JSON `{"redirect":"<idp.account-deleted-url>"}` (`null` when unset; chart `accountDeletedUrl`), `Cache-Control: no-store`. Idempotent for an already erased user; 401 (`WWW-Authenticate: Basic`) for bad client authentication, 400 for a bad hint or an `aud` of another client, nothing deleted in both cases. It has its own filter chain: no login session, no CSRF token; nothing else is loosened. There is deliberately no deletion by GET and no token in a URL. The hint check moved from `RpLogoutFilter` into the shared `IdTokenHint`; logout behaviour is unchanged.
+- Removed the browser fallback for account deletion before it was released: no `GET/POST /account/delete`, no confirmation or done page; the only deletion path is `POST /account/erase`.
+- A login session whose user no longer exists (for example after `/account/erase`, which cannot end the browser session) is invalidated in the login chain and on authorization requests, and the login starts again, so no token is issued for an erased `sub` (`StaleSessionGuard`).
+
+- Account deletion (GDPR erasure): `POST /account/erase` (server to server, see above) erases the user's authorizations, consents, credentials and user row in one transaction and queues one `account_deletion_notice` per client (migration `V2`). The notice is a back-channel logout token that also carries the event `urn:javanix-portal:event:account-deleted`, retried every 5 minutes until the client answers 2xx (dropped after 30 days). Counter `idp.accounts.deleted`. A dropped notice logs a warning with the client key. Design: `docs/account-deletion.md`.
+
 ## [0.1.9] (2026-12-11)
 
 - No changes were recorded for this release.

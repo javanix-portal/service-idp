@@ -29,7 +29,8 @@
       "spring" (dict "config" (dict "import" "configtree:/secrets/")
                      "datasource" (dict "url" $url)
                      "security" (dict "oauth2" (dict "authorizationserver" $server)))
-      "idp" (dict "allow-noop-secrets" .Values.allowNoopClientSecrets "backchannel-logout-uris" $logoutUris)
+      "idp" (dict "allow-noop-secrets" .Values.allowNoopClientSecrets "backchannel-logout-uris" $logoutUris
+                  "account-deleted-url" (.Values.accountDeletedUrl | default ""))
       "server" (dict "request" (dict "header" (dict "forwarded" (dict "strategy" .Values.forwardHeadersStrategy)))
                      "servlet" (dict "session" (dict "cookie" (dict "secure" .Values.sessionCookieSecure)))) }}
 apiVersion: v1

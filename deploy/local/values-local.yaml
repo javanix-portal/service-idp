@@ -13,6 +13,9 @@ image:
 
 issuer: http://localhost:9000
 
+# Where the browser lands after an account was deleted from an app (the portal shows the message)
+accountDeletedUrl: http://portal.localhost:9000/#account-deleted
+
 # infrastructure/scripts/local/up.sh creates the m2m secret as {noop}
 allowNoopClientSecrets: true
 
