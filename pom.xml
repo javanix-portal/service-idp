@@ -34,6 +34,8 @@
 	<properties>
 		<java.version>25</java.version>
 		<revision>0.0.0-SNAPSHOT</revision>
+		<!-- CVE-2026-118028 (tomcat-embed-core < 11.0.29, CRITICAL in the image scan); drop it when Spring Boot manages 11.0.29 or newer -->
+		<tomcat.version>11.0.29</tomcat.version>
 	</properties>
 	<dependencies>
 		<dependency>
