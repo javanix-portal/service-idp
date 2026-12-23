@@ -24,7 +24,7 @@ RUN java -Djarmode=tools -jar /app.jar extract --destination /x >/dev/null && \
     jlink --add-modules "$MODS,jdk.crypto.ec,jdk.unsupported,java.management,java.naming,java.sql,java.xml,java.logging,java.security.jgss,java.instrument,jdk.zipfs" \
           --strip-debug --no-man-pages --no-header-files --compress=zip-6 --output /jre
 
-FROM alpine:3@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 ARG APP_VERSION=0.0.0-SNAPSHOT
 ARG GIT_SHA=unknown
 # "created" is added by docker/metadata-action in CI
