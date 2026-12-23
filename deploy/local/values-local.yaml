@@ -71,6 +71,20 @@ clients:
         - http://pinmap.localhost:8080/
         - http://pinmap.localhost:9000/
         - http://localhost:8080/
+  # Blog (service-blog): confidential client with a local-only generated secret.
+  blog:
+    secretKey: blog
+    backchannelLogoutUri: http://blog.blog.svc.cluster.local/api/v1/auth/oidc/backchannel-logout
+    registration:
+      authorization-grant-types: [authorization_code]
+      redirect-uris:
+        - http://blog.localhost:8080/api/v1/auth/oidc/callback
+        - http://blog.localhost:9000/api/v1/auth/oidc/callback
+        - http://localhost:8080/api/v1/auth/oidc/callback
+      post-logout-redirect-uris:
+        - http://blog.localhost:8080/
+        - http://blog.localhost:9000/
+        - http://localhost:8080/
   m2m:
     secretKey: m2m
     registration:
